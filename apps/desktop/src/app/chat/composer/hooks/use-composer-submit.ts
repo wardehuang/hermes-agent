@@ -24,6 +24,7 @@ import { notify } from '@/store/notifications'
 import { isOnboardingChat } from '@/store/onboarding-session'
 import { answerParkedCard, skipParkedCards, yieldParkedCardsToMessage } from '@/store/parked-card-answers'
 import { hasBlockingPromptRequest } from '@/store/prompts'
+import { requestScrollToBottom } from '@/store/thread-scroll'
 
 import { cloneAttachments, type QueueEditState } from '../composer-utils'
 import { onComposerSubmitRequest } from '../focus'
@@ -544,6 +545,13 @@ export function useComposerSubmit({
       // consumer is discarded/replaced (not here — clear would race the clone).
       scope.attachments.clear({ retainPreviewUrls: true })
       dispatchSubmit(text, submittedAttachments, undefined, retry && { submission_id: retry.id })
+    }
+
+    // Sending is explicit intent to follow the conversation: re-pin to the
+    // latest turn even if the reader had scrolled up into history. Same key the
+    // thread registers its handler under (list.tsx scrollSessionId).
+    if (payloadPresent && !queueEdit) {
+      requestScrollToBottom(sessionId ?? surfaceId)
     }
 
     refocusAfterSend(editorHadFocus)

@@ -610,8 +610,14 @@ async def handle_ws(ws: Any, *, auth_identity: dict | None = None, subprotocol: 
         step.cancel()
         return stop
 
+    def _start_read(req: Any) -> None:
+        task = asyncio.create_task(_dispatch_concurrent_read(req))
+        concurrent_reads.add(task)
+        task.add_done_callback(_finish_concurrent_read)
+
     async def _dispatch_loop() -> None:
-        """Dispatch controls in arrival order; bounded expensive read-only projections run alongside them."""
+        """Dispatch controls in arrival order. A read is started by ``_queue_request``, so only one held for a
+        profile start (or queued behind frames held for it) reaches this loop."""
         while (req := await _next_request()) is not stop:
             req_method = req.get("method") if isinstance(req, dict) else None
             is_read = req_method in _WS_CONCURRENT_READ_METHODS
@@ -622,9 +628,7 @@ async def handle_ws(ws: Any, *, auth_identity: dict | None = None, subprotocol: 
                     read_admission.release()  # the held lane dispatches it, so no read task will release this
                 continue
             if is_read:
-                task = asyncio.create_task(_dispatch_concurrent_read(req))
-                concurrent_reads.add(task)
-                task.add_done_callback(_finish_concurrent_read)
+                _start_read(req)
                 continue
             await _dispatch_one(req)
 
@@ -636,6 +640,11 @@ async def handle_ws(ws: Any, *, auth_identity: dict | None = None, subprotocol: 
             # A read past the waiting cap parks the reader, as the serial lane did; released
             # when its task ends (a read cancelled before it ran releases it too).
             await _unless_dispatch_failed(read_admission.acquire())
+            # Started here, not from the queue: the dispatch loop sits inside a serial handler, so a read queued
+            # behind it (a readiness check after a model.options read) would wait for that handler to finish.
+            if authority_connection is None or authority_connection.awaits_profile_start(req, held) is None:
+                _start_read(req)
+                return
         await _unless_dispatch_failed(pending.put(req))
 
     async def _end_reads() -> None:
