@@ -16,7 +16,7 @@ from datetime import datetime
 from typing import Any, Callable, Optional, Sequence
 from zoneinfo import ZoneInfo
 
-from plugins.web.fathom.common import AdapterOutcome, merge_rows, normalize_url
+from plugins.web.fathom.common import AdapterOutcome, merge_rows, normalize_url, resolve_timeout
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +28,6 @@ def _now_shanghai() -> str:
 READ_CAP = 8
 PAGE_CHARS = 4000
 SNIPPET_CHARS = 500
-JUDGE_TIMEOUT = 120.0
 JUDGE_MAX_TOKENS = 4096
 
 Complete = Callable[[list[dict[str, str]]], tuple[str, str]]
@@ -287,6 +286,7 @@ def _candidate_block(pool: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
 DEFAULT_JUDGE_PROVIDER = "cpa"
 DEFAULT_JUDGE_MODEL = "grok-4.6"
 DEFAULT_JUDGE_EFFORT = "xhigh"
+DEFAULT_JUDGE_TIMEOUT = 2400.0
 
 
 def _judge_section() -> dict[str, Any]:
@@ -298,7 +298,8 @@ def _judge_section() -> dict[str, Any]:
 def resolve_judge_route(section: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     """Route for one judge completion.
 
-    Blank ``provider``, ``model``, and ``effort`` use the shipped defaults.
+    Blank ``provider``, ``model``, ``effort``, and ``timeout`` use the shipped defaults.
+    ``timeout`` is seconds for one judge completion; rank and answer are separate calls.
     A set provider names a configured provider entry; that entry supplies the
     endpoint and key, so the session route is not forwarded. No auxiliary
     task name is used.
@@ -309,6 +310,7 @@ def resolve_judge_route(section: Optional[dict[str, Any]] = None) -> dict[str, A
     provider = str(raw.get("provider") or "").strip() or DEFAULT_JUDGE_PROVIDER
     model = str(raw.get("model") or "").strip() or DEFAULT_JUDGE_MODEL
     effort = str(raw.get("effort") or "").strip() or DEFAULT_JUDGE_EFFORT
+    timeout = resolve_timeout(raw.get("timeout"), default=DEFAULT_JUDGE_TIMEOUT)
     from hermes_constants import parse_reasoning_effort
 
     reasoning = parse_reasoning_effort(effort)
@@ -325,6 +327,7 @@ def resolve_judge_route(section: Optional[dict[str, Any]] = None) -> dict[str, A
         "api_mode": None,
         "runtime": {"provider": provider, "model": model},
         "reasoning": reasoning,
+        "timeout": timeout,
     }
 
 
@@ -337,10 +340,11 @@ def _call_main(messages: list[dict[str, str]]) -> tuple[str, str]:
     model = route["model"]
     reasoning = route["reasoning"] if isinstance(route["reasoning"], dict) else {}
     logger.info(
-        "Fathom judge main provider=%s model=%s effort=%s",
+        "Fathom judge main provider=%s model=%s effort=%s timeout=%.0fs",
         provider,
         model,
         reasoning.get("effort") or "-",
+        route["timeout"],
     )
     response = call_llm(
         provider=provider,
@@ -352,7 +356,7 @@ def _call_main(messages: list[dict[str, str]]) -> tuple[str, str]:
         messages=messages,
         temperature=0,
         max_tokens=JUDGE_MAX_TOKENS,
-        timeout=JUDGE_TIMEOUT,
+        timeout=route["timeout"],
         reasoning_config=route["reasoning"],
     )
     reported = getattr(response, "model", None)

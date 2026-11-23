@@ -406,13 +406,15 @@ DEFAULT_CONFIG = {
         # preview builds). Entries match exactly, as "*.wildcard", or as a domain suffix
         # ("mysite.dev" also covers "preview.mysite.dev"). localhost/private IPs always exempt.
         "cache_exempt_hosts": [],
-        # Fathom judge. Blank provider/model/effort use these shipped defaults.
+        # Fathom judge. Blank provider/model/effort/timeout use these shipped defaults.
         # A non-blank value pins that field. The provider entry supplies its own endpoint and key.
+        # timeout is seconds for one judge completion; rank and answer are two separate calls.
         "fathom": {
             "judge": {
                 "provider": "cpa",
                 "model": "grok-4.6",
                 "effort": "xhigh",
+                "timeout": 2400,
             },
         },
     },
