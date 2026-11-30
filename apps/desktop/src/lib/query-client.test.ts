@@ -57,19 +57,28 @@ describe('invalidateProfileScopedQueries', () => {
     expect(invalidated([{ scope: 'weird' }])).toBe(true)
   })
 
-  it('keeps profile-keyed model catalogs when asked, and still invalidates the profile-less model-options keys', () => {
+  it('keeps profile-keyed caches when asked, and still invalidates the keys that name no profile', () => {
     const catalogs = [
       ['model-options', 'coder', 'global'],
-      ['model-options', 'coder', 'local-session', 'owner', 'local']
+      ['model-options', 'coder', 'local-session', 'owner', 'local'],
+      ['slash-completions', 'catalog:profile:coder'],
+      ['slash-completions', 'catalog:local::coder:local-session'],
+      ['slash-completions', 'slash:profile:coder:/wo']
     ]
 
-    const stale = [['model-options', 'global'], ['model-options', 'delegation', 'coder'], ['skills-list']]
+    const stale = [
+      ['model-options', 'global'],
+      ['model-options', 'delegation', 'coder'],
+      ['slash-completions', 'catalog'],
+      ['slash-completions', 'slash::/wo'],
+      ['skills-list']
+    ]
 
     for (const key of [...catalogs, ...stale]) {
       queryClient.setQueryData(key, { seeded: true })
     }
 
-    invalidateProfileScopedQueries({ keepProfileKeyedModelOptions: true })
+    invalidateProfileScopedQueries({ keepProfileKeyedCaches: true })
 
     for (const key of catalogs) {
       expect(invalidated(key), `${JSON.stringify(key)} should be left intact`).toBe(false)

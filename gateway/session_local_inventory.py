@@ -172,13 +172,14 @@ def session_inventory(authority, policy, agent, cwd):
                     logger.warning("session inventory: tool snapshot failed", exc_info=True)
         mark("tools", started)
         info["enabled_toolsets"] = sorted(enabled)
-        started = time.perf_counter()
-        with contextlib.suppress(Exception):
-            # The classic CLI banner colours lazy (yellow) / disabled (red) tools from this.
-            from hermes_cli.banner import compute_toolset_availability
-            info["tool_availability"] = compute_toolset_availability(enabled)
-        mark("availability", started)
+        # Only the classic CLI banner reads tool_availability (it colours lazy / disabled tools from it); Desktop and the
+        # TUI never do, and building it re-walks every toolset's check_fn on the session-switch reply path.
         if policy is not None and policy.source == "cli":
+            started = time.perf_counter()
+            with contextlib.suppress(Exception):
+                from hermes_cli.banner import compute_toolset_availability
+                info["tool_availability"] = compute_toolset_availability(enabled)
+            mark("availability", started)
             info.update(_cli_startup_notices(enabled), unknown_toolsets=_unknown_toolsets(enabled, config))
         started = time.perf_counter()
         with contextlib.suppress(Exception):

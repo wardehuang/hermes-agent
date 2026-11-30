@@ -1,6 +1,6 @@
 import { atom } from 'nanostores'
 
-import { queryClient } from '@/lib/query-client'
+import { isProfileKeyedSlashCompletion, queryClient } from '@/lib/query-client'
 import { logSessionSwitch, sessionSwitchCaller } from '@/lib/session-switch-log'
 import { $activeGatewayProfile, normalizeProfileKey } from '@/store/profile'
 
@@ -97,15 +97,24 @@ export function invalidateSlashCompletions(): void {
 }
 
 // Each profile has its own skills directory, so a cached catalog is only valid
-// for the profile that produced it. Dropped at the source rather than in the
-// composer so it holds whether or not a chat is mounted at switch time.
+// for the profile that produced it. A key that names its profile (or its owner
+// and session) already says so and stays; only a key that names nothing is
+// dropped, since it holds whichever profile was in front when it was fetched.
+// Re-fetching the scoped ones would queue a `commands.catalog` scan on the
+// gateway's serial lane behind every profile switch. Dropped at the source
+// rather than in the composer so it holds whether or not a chat is mounted
+// at switch time.
 let cachedProfile: null | string = null
 
 $activeGatewayProfile.subscribe(value => {
   const key = normalizeProfileKey(value)
 
   if (cachedProfile !== null && cachedProfile !== key) {
-    invalidateSlashCompletions()
+    void queryClient.invalidateQueries({
+      queryKey: [SLASH_COMPLETIONS_KEY],
+      predicate: query => !isProfileKeyedSlashCompletion(query.queryKey)
+    })
+    $slashCompletionsEpoch.set($slashCompletionsEpoch.get() + 1)
   }
 
   cachedProfile = key

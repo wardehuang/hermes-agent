@@ -122,17 +122,27 @@ function isProfileKeyedModelOptions(key: QueryKey): boolean {
   return key[0] === 'model-options' && key.length >= 3 && key[1] !== 'delegation'
 }
 
+// `use-slash-completions` keys: `catalog` and `slash::<text>` carry no scope (a draft with neither a session nor a
+// profile), while `catalog:<scope>` and `slash:<scope>:<text>` name a profile, or an owner and its session. A scoped
+// answer stays right for its own scope across a profile switch; an unscoped one describes whichever profile was in
+// front when it was fetched.
+export function isProfileKeyedSlashCompletion(key: QueryKey): boolean {
+  const id = key[1]
+
+  return key[0] === 'slash-completions' && typeof id === 'string' && id !== 'catalog' && !id.startsWith('slash::')
+}
+
 // Invalidate profile-scoped query caches on a profile / gateway switch, leaving
 // account/global caches intact. Replaces a keyless invalidateQueries() that
 // refetched everything (billing, marketplace, onboarding) on every switch.
 //
-// `keepProfileKeyedModelOptions`: a plain profile switch on one backend may leave the profile-keyed model catalogs
-// alone, because the key already names the profile. Refetching them there only queues `model.options` calls ahead of
-// the readiness checks on the gateway's serial RPC lane. A connection or mode switch must not: a same-named profile
-// on another backend can share the key when no owner is part of it.
+// `keepProfileKeyedCaches`: a plain profile switch on one backend may leave the profile-keyed model catalogs and `/`
+// completions alone, because the key already names the profile. Refetching them there only queues `model.options` and
+// `commands.catalog` calls ahead of the readiness checks on the gateway's serial RPC lane. A connection or mode switch
+// must not: a same-named profile on another backend can share the key when no owner is part of it.
 export function invalidateProfileScopedQueries({
-  keepProfileKeyedModelOptions = false
-}: { keepProfileKeyedModelOptions?: boolean } = {}): void {
+  keepProfileKeyedCaches = false
+}: { keepProfileKeyedCaches?: boolean } = {}): void {
   const watched = queryClient
     .getQueryCache()
     .findAll({ predicate: query => SWITCH_WATCHED_QUERY_ROOTS.has(query.queryKey[0]) })
@@ -141,7 +151,10 @@ export function invalidateProfileScopedQueries({
   logSessionSwitch(`profile-scoped invalidate watched=[${watched.join('; ')}] ${sessionSwitchCaller()}`)
   void queryClient.invalidateQueries({
     predicate: query => {
-      if (keepProfileKeyedModelOptions && isProfileKeyedModelOptions(query.queryKey)) {
+      if (
+        keepProfileKeyedCaches &&
+        (isProfileKeyedModelOptions(query.queryKey) || isProfileKeyedSlashCompletion(query.queryKey))
+      ) {
         return false
       }
 
