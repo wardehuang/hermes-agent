@@ -15,7 +15,9 @@ _log = logging.getLogger(__name__)
 
 # Named on every arrival and completion, whatever their duration: the readiness checks (``setup.*``), and the catalog
 # reads that queue ahead of them on a shared socket after a profile switch.
-_ALWAYS_TIMED_METHODS = frozenset({"model.options", "commands.catalog", "session.resume", "session.activate"})
+_ALWAYS_TIMED_METHODS = frozenset({
+    "model.options", "commands.catalog", "projects.tree", "projects.list", "session.resume", "session.activate",
+})
 # Any other request whose dispatch ran this long is named too, so whatever held the serial lane ahead of a later
 # request shows up.
 _SLOW_DISPATCH_S = 0.2

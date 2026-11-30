@@ -29,6 +29,7 @@ import { useI18n } from '@/i18n'
 import { comboTokens } from '@/lib/keybinds/combo'
 import { sessionMatchesSearch } from '@/lib/session-search'
 import { normalizeSessionSource, sessionSourceLabel } from '@/lib/session-source'
+import { logSessionSwitch } from '@/lib/session-switch-log'
 import { cn } from '@/lib/utils'
 import { $connectionsRegistry } from '@/store/connection-registry-state'
 import { $activeConnectionId } from '@/store/connections'
@@ -606,6 +607,19 @@ export function ChatSidebar({
 
     return filterSessionsByProfileScope(pool, displayScope)
   }, [sessions, archivedSessions, showArchived, displayScope])
+
+  // Diagnostic (temporary): names the moment the rows on screen change scope or owner, to place the lag between
+  // the status bar turning ready and the list showing the new profile's sessions.
+  const poolProfiles = useMemo(
+    () => [...new Set(sessions.map(session => normalizeProfileKey(session.profile)))].join(','),
+    [sessions]
+  )
+
+  useEffect(() => {
+    logSessionSwitch(
+      `sidebar list scope=${displayScope} pool=${sessions.length} pool-profiles=[${poolProfiles}] shown=${scopedSessions.length} loading=${sessionsLoading}`
+    )
+  }, [displayScope, poolProfiles, scopedSessions.length, sessions.length, sessionsLoading])
 
   // One predicate for the status/project filters, so the flat list and the
   // project lanes narrow by the same rule. A project lane holds rows the loaded

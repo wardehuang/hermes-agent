@@ -17,6 +17,7 @@ import { desktopGit, desktopGitFor, type GitOwnerRoute } from '@/lib/desktop-git
 import { isMissingRestEndpoint, isMissingRpcMethod } from '@/lib/gateway-rpc'
 import { isUnderPath } from '@/lib/path-compare'
 import { stampRowsWithOwningConnection } from '@/lib/session-owner-stamp'
+import { logSessionSwitch } from '@/lib/session-switch-log'
 import { revealFile } from '@/store/file-actions'
 import {
   $gateway,
@@ -525,6 +526,9 @@ function applyProjectTreePayload(res: ProjectTreePayload, owner: ProjectRowOwner
 async function refreshProjectTreeOn(context: ActiveProjectsContext): Promise<void> {
   const generation = ++projectTreeRefreshGeneration
   const { gateway, profile } = context
+  const startedAt = performance.now()
+
+  logSessionSwitch(`projects.tree request profile=${profile}`)
 
   if (activeGateway() === gateway) {
     $projectTreeLoading.set(true)
@@ -555,7 +559,13 @@ async function refreshProjectTreeOn(context: ActiveProjectsContext): Promise<voi
       )
     }
 
-    if (generation !== projectTreeRefreshGeneration || !stillOnProjectsContext(context)) {
+    const stale = generation !== projectTreeRefreshGeneration || !stillOnProjectsContext(context)
+
+    logSessionSwitch(
+      `projects.tree replied profile=${profile} stale=${stale} +${Math.round(performance.now() - startedAt)}ms`
+    )
+
+    if (stale) {
       return
     }
 

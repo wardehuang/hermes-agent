@@ -8,6 +8,7 @@ import {
   MESSAGING_SESSION_SOURCE_IDS,
   normalizeSessionSource
 } from '@/lib/session-source'
+import { logSessionSwitch } from '@/lib/session-switch-log'
 import { gatewayActivationEpoch } from '@/store/gateway'
 import { currentGatewaySwitchToken, isCurrentGatewaySwitch } from '@/store/gateway-switch'
 import {
@@ -355,12 +356,19 @@ export function useSessionListActions({ profileScope }: UseSessionListActionsArg
       const retryProfiles = sidebarRetryProfiles(profileScope)
 
       if (!shouldPublish() || sidebarFetchProfile(profileScopeRef.current) !== sessionProfile) {
+        logSessionSwitch(
+          `sidebar refresh skipped profile=${sessionProfile} shouldPublish=${shouldPublish()} current=${sidebarFetchProfile(profileScopeRef.current)}`
+        )
+
         return
       }
 
       const requestId = refreshSessionsRequestRef.current + 1
       refreshSessionsRequestRef.current = requestId
+      const startedAt = performance.now()
       const switchToken = currentGatewaySwitchToken()
+
+      logSessionSwitch(`sidebar refresh start profile=${sessionProfile} req=${requestId}`)
       // The loading flag exists to drive the initial skeletons (they only render
       // while the list is empty). Turn-complete / reconnect refreshes over a
       // populated list used to flip it true→false anyway, churning every
@@ -419,10 +427,17 @@ export function useSessionListActions({ profileScope }: UseSessionListActionsArg
         // the page there left the sidebar on "No sessions" while the backend
         // held the rows (#67600). Still the newest refresh for this scope, so
         // re-read under the current epoch instead.
+        let rereads = 0
+
         while (owns() && gatewayActivationEpoch() !== activationEpoch) {
           activationEpoch = gatewayActivationEpoch()
+          rereads += 1
           result = await fetchPage()
         }
+
+        logSessionSwitch(
+          `sidebar refresh ${owns() ? 'publishing' : 'dropped'} profile=${sessionProfile} req=${requestId} rereads=${rereads} +${Math.round(performance.now() - startedAt)}ms`
+        )
 
         if (owns()) {
           const recents = result.recents
@@ -531,6 +546,10 @@ export function useSessionListActions({ profileScope }: UseSessionListActionsArg
           )
         }
       } catch (error) {
+        logSessionSwitch(
+          `sidebar refresh failed profile=${sessionProfile} req=${requestId} owns=${owns()} +${Math.round(performance.now() - startedAt)}ms ${String(error)}`
+        )
+
         if (owns() && showLoading) {
           setSessionsLoadError(true)
         }
