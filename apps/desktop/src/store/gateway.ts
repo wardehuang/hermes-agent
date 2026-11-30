@@ -1737,9 +1737,15 @@ export async function ensureGatewayForAgent(
 
 // Make `profile` the active gateway, lazily opening its socket if needed. The
 // primary is a no-op fast path. Background sockets are never closed here.
-// `keepShown`: the window already shows `profile` and stays on it even when its
-// route is the shared primary socket (redialProfileGateway).
-export async function ensureGatewayForProfile(profile: string, { keepShown = false } = {}): Promise<void> {
+// On the shared primary socket, `keepShown` unset (a switch) announces the requested profile as the
+// one shown, in this same activation. `false` (redialProfileGateway for a profile the window does not
+// show) leaves the primary shown. `true` also publishes the shared descriptor now, for a window that
+// already shows `profile`; a switch publishes it together with the profile pointer itself
+// (store/profile.ts ensureGatewayProfile).
+export async function ensureGatewayForProfile(
+  profile: string,
+  { keepShown }: { keepShown?: boolean } = {}
+): Promise<void> {
   const key = normKey(profile)
   const activationEpoch = beginGatewayActivation()
 
@@ -1763,7 +1769,11 @@ export async function ensureGatewayForProfile(profile: string, { keepShown = fal
   )
 
   if (shared) {
-    if (applyActive(g.primaryProfile, activationEpoch, keepShown ? key : undefined) && keepShown) {
+    // The socket stays the primary. A switch shows the requested profile: announcing the launch
+    // profile here and the caller's publish after it flips the status scope twice (target -> primary
+    // -> target) and restarts the readiness check each time. An explicit `false` is a redial of a
+    // profile the window does not show, so the primary stays the one shown.
+    if (applyActive(g.primaryProfile, activationEpoch, keepShown === false ? undefined : key) && keepShown) {
       publishActiveConnection(shared)
     }
 
