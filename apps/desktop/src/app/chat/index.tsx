@@ -733,6 +733,7 @@ const ChatViewContent = memo(function ChatViewContent({
     currentProvider,
     gateway,
     gatewayOpen,
+    loadingSession,
     modelMenuContent,
     modelOptionsOwnerConnectionId,
     modelOptionsProfile,

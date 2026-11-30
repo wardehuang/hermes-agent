@@ -495,6 +495,7 @@ def _check_fn_cached(fn: Callable) -> bool:
             return cached[1]
     exc_info = None
     timed_out = False
+    probe_started = time.perf_counter()
     try:
         value, outcome = _call_check_fn(fn), "returned False"
     except CheckFnTimeout as exc:
@@ -504,6 +505,11 @@ def _check_fn_cached(fn: Callable) -> bool:
         # ``exc_info=True`` would resolve to nothing): a check_fn that raises is a bug in the probe
         # or its resolver, and a bare "raised" verdict reads as "nothing configured" (#87950).
         value, outcome, exc_info = False, "raised", exc
+    # Temporary diagnostics: a probe that really ran (cache miss) and was slow, to place the slow part of the session
+    # snapshot's `availability` step. Cache hits never reach here.
+    probe_ms = int((time.perf_counter() - probe_started) * 1000)
+    if probe_ms >= 50:
+        logger.info("session-switch check_fn probe fn=%s ms=%d value=%s", _fn_label(fn), probe_ms, value)
     # Resolved outside the cache lock: the registry snapshot takes its own lock.
     core_dropped = sorted(_core_tools_gated_by(fn)) if not value else []
     # Stamped at completion: a probe that fails by timing out has spent its timeout, and a window

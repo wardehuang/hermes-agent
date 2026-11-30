@@ -17,6 +17,7 @@ interface ChatBarStateOptions {
   currentProvider: string
   gateway: HermesGateway | null
   gatewayOpen: boolean
+  loadingSession: boolean
   modelMenuContent?: React.ReactNode
   modelOptionsOwnerConnectionId?: string
   modelOptionsProfile?: string
@@ -34,6 +35,7 @@ export function useChatBarState({
   currentProvider,
   gateway,
   gatewayOpen,
+  loadingSession,
   modelMenuContent,
   modelOptionsOwnerConnectionId,
   modelOptionsProfile,
@@ -53,7 +55,10 @@ export function useChatBarState({
         request: requestModelOptionsForOwner,
         sessionId: activeSessionId
       }),
-    enabled: gatewayOpen
+    // While a stored session is opening, `activeSessionId` is still null, so the key names the global catalog and
+    // that read queues on the gateway's serial RPC lane ahead of `session.resume`. The session-scoped read runs
+    // once the transcript is up.
+    enabled: gatewayOpen && !loadingSession
   })
 
   const quickModels = useMemo(

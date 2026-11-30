@@ -1667,7 +1667,13 @@ export async function ensureGatewayForAgent(
   if (await ridesPrimaryBackend(connectionId, profile)) {
     // A retained primary can be open while the foreground still points at a
     // different source. Reusing its socket must also move the active route.
-    return Boolean(isOpen(g.primaryGateway) && !signal?.aborted && applyActive(g.primaryProfile, activationEpoch))
+    // The socket stays the primary but the profile shown is the agent's own:
+    // announcing the launch profile here flipped the status scope to it, and
+    // the caller's later publish flipped it back, resetting readiness on every
+    // same-profile session switch.
+    return Boolean(
+      isOpen(g.primaryGateway) && !signal?.aborted && applyActive(g.primaryProfile, activationEpoch, normKey(profile))
+    )
   }
 
   if (!window.hermesDesktop?.getConnectionFor) {
