@@ -39,10 +39,6 @@ export function useStatusSnapshot(
   const [statusSnapshot, setStatusSnapshot] = useState<StatusResponse | null>(null)
   const [inferenceStatus, setInferenceStatus] = useState<RuntimeReadinessResult | null>(null)
   const readinessScopeRef = useRef({ gatewayScope, gatewayState, requestGateway, warningMessage })
-  // Last settled verdict per gateway scope: switching back to a profile this window already
-  // checked shows its own answer while the fresh check runs. Per hook instance, so nothing
-  // outlives the statusbar that owns it.
-  const verdictByScopeRef = useRef(new Map<string, RuntimeReadinessResult>())
 
   // Previous effect inputs, compared and then stored in this effect so the
   // session-switch log can name the seam. Nothing outside the effect reads it.
@@ -92,11 +88,6 @@ export function useStatusSnapshot(
         resetLocalBackoff()
       }
 
-      if (next !== null && !localDown) {
-        // A settled verdict is remembered per scope; switching back shows it while the fresh check runs.
-        verdictByScopeRef.current.set(gatewayScope, next)
-      }
-
       setInferenceStatus(next)
     }
 
@@ -107,20 +98,6 @@ export function useStatusSnapshot(
     // snapshot and start a fresh scoped request explicitly.
     setStatusSnapshot(null)
     publishInferenceStatus(null)
-
-    // A scope this window already settled shows its own last verdict while the fresh check runs; a
-    // first visit has none and reads "checking". Only on a scope change and only while open: a closed
-    // or connecting gateway has no authoritative answer, and a flap on the same scope reads "checking"
-    // as before. Set straight into state so readinessAnswered stays false: the round below still runs
-    // and the tick still retries when that round comes back a transport fallback.
-    const knownVerdict =
-      previous.gatewayScope !== gatewayScope && gatewayState === 'open'
-        ? verdictByScopeRef.current.get(gatewayScope)
-        : undefined
-
-    if (knownVerdict) {
-      setInferenceStatus(knownVerdict)
-    }
 
     // The free-tier verdict belongs to one profile too. Drop it on a real switch
     // only: a flap on the same scope keeps the last answer (refreshFreeTierStatus).
@@ -174,10 +151,9 @@ export function useStatusSnapshot(
       // its write happens inside the store, so hand it this run's liveness: a
       // reply that lands after a source/profile switch must not repaint the
       // shared atom the new run already answered.
-      const [inferenceResult] = await Promise.allSettled([
-        evaluateRuntimeReadiness(requestGateway),
-        refreshFreeTierStatus(requestGateway, () => !cancelled)
-      ])
+      void refreshFreeTierStatus(requestGateway, () => !cancelled)
+
+      const [inferenceResult] = await Promise.allSettled([evaluateRuntimeReadiness(requestGateway)])
 
       if (cancelled || inferenceResult.status !== 'fulfilled') {
         logSessionSwitch(

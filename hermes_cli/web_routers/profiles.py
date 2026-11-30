@@ -365,11 +365,18 @@ def _sidebar_singleflight_cache(func):
 
         # A plain Lock is intentional: FastAPI executes this sync handler in the AnyIO
         # worker pool, so contenders sleep without holding the GIL.
+        requested_at = time.monotonic()
         with refresh_lock:
+            waited_ms = int((time.monotonic() - requested_at) * 1000)
             cached = _lookup(key)
             if cached is not miss:
+                _log.info("session-switch %s cache=joined wait_ms=%d", func.__name__, waited_ms)
                 return cached
+            scan_at = time.monotonic()
             result = func(*args, **kwargs)
+            _log.info(
+                "session-switch %s cache=miss wait_ms=%d scan_ms=%d",
+                func.__name__, waited_ms, int((time.monotonic() - scan_at) * 1000))
             # A 200 carrying errors[] is a FAILED profile scan, not a successful empty page.
             # Caching it would hold the empty recents in front of a store that has already
             # recovered, for the whole TTL.
@@ -513,10 +520,21 @@ def get_profiles_sessions_sidebar(
     def _build_slices(store, cache_key, recents_subagents):
         # ``usage`` is aggregated in SQL rather than over the recents window: the window is a
         # page, and a total that shrank when you scrolled would be worse than no total at all.
-        recents = _slice(store, "recents", recents_subagents)
-        usage = store.usage.usage_totals()
+        marks: list[str] = []
+
+        def timed(label, read):
+            started = time.perf_counter()
+            value = read()
+            marks.append(f"{label}={int((time.perf_counter() - started) * 1000)}")
+            return value
+
+        recents = timed("recents", lambda: _slice(store, "recents", recents_subagents))
+        usage = timed("usage", store.usage.usage_totals)
+        cron = timed("cron", lambda: _slice(store, "cron"))
+        messaging = timed("messaging", lambda: _slice(store, "messaging"))
         slices = {"recents": recents, "usage": {"tokens": usage.tokens, "cost_usd": usage.cost_usd},
-                  "cron": _slice(store, "cron"), "messaging": _slice(store, "messaging")}
+                  "cron": cron, "messaging": messaging}
+        _log.info("session-switch sidebar slices %s", " ".join(marks))
         _sidebar_profile_cache_put(cache_key, slices)
         return slices
 
@@ -538,11 +556,15 @@ def get_profiles_sessions_sidebar(
                              tuple(messaging_exclude_list), recents_subagents[0])
         slices = _sidebar_profile_cache_get(profile_cache_key)
         if slices is None:
+            read_at = time.perf_counter()
             slices = _read_profile_db(
                 name, home, errors,
                 lambda store: _build_slices(store, profile_cache_key, recents_subagents))
+            _log.info("session-switch sidebar profile=%s cache=miss read_ms=%d", name, int((time.perf_counter() - read_at) * 1000))
             if slices is None:
                 continue
+        else:
+            _log.info("session-switch sidebar profile=%s cache=hit", name)
         if _slice_has_rows(slices):
             contributed.add(name)
         # A full window means more rows remain on disk — all "load more" needs, at no cost
