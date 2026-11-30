@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from contextvars import copy_context
 from dataclasses import dataclass, replace
 from threading import Lock, Thread, current_thread
@@ -12,6 +13,27 @@ from datetime import UTC
 
 _pricing_prewarm_lock = Lock()
 _pricing_prewarm_threads: dict[tuple[str, tuple[tuple[str, str], ...]], Thread] = {}
+
+logger = logging.getLogger(__name__)
+
+
+class _StageMarks:
+    """Temporary diagnostics for the profile-switch investigation: per-stage milliseconds of one
+    model-options build, logged as one line when the whole build is slow."""
+
+    def __init__(self) -> None:
+        self._marks: list[str] = []
+        self._started = self._at = time.perf_counter()
+
+    def mark(self, name: str) -> None:
+        now = time.perf_counter()
+        self._marks.append(f"{name}={int((now - self._at) * 1000)}")
+        self._at = now
+
+    def log(self, label: str) -> None:
+        total = int((self._at - self._started) * 1000)
+        if total >= 100:
+            logger.info("session-switch %s total=%d %s", label, total, " ".join(self._marks))
 
 
 @dataclass(frozen=True)
@@ -90,6 +112,7 @@ def build_models_payload(
     cannot stall the response (GUI picker opens). ``fast_custom_probe`` overrides the
     custom-endpoint discovery budget ``for_picker`` otherwise implies (1.5s vs 5s) — ``None`` keeps
     the coupling, ``False`` retains the full 5s budget (#103843)."""
+    marks = _StageMarks()
     from hermes_cli.model_switch import list_authenticated_providers
 
     rows = list_authenticated_providers(
@@ -101,12 +124,14 @@ def build_models_payload(
         excluded_providers=ctx.excluded_providers or [],
         non_blocking_catalogs=non_blocking_catalogs, fast_custom_probe=fast_custom_probe,
     )
+    marks.mark("providers")
 
     rows, local_row = inject_local_runtime_row(rows, ctx)
 
     moa_row = _moa_provider_row(ctx.current_provider)
     if moa_row is not None:
         rows = [moa_row] + _without_slug(rows, "moa")
+    marks.mark("local_moa")
 
     if explicit_only:
         rows = _filter_explicit_provider_rows(rows, ctx)
@@ -129,8 +154,10 @@ def build_models_payload(
         _apply_picker_hints(rows)
     if canonical_order:
         rows = _reorder_canonical(rows)
+    marks.mark("rows_filters")
     if pricing:
         _apply_pricing(rows, force_fresh_nous_tier=force_fresh_nous_tier, cached_only=pricing_cache_only)
+    marks.mark("pricing")
     # Both metadata decorators consult ``model_overrides``.  Snapshot the
     # read-only config once for this payload rather than letting each model
     # lookup reopen config.yaml through models_dev._cfg_get().
@@ -142,14 +169,19 @@ def build_models_payload(
             metadata_config = load_config_readonly()
         except Exception:
             metadata_config = None
+    marks.mark("metadata_config")
     if capabilities:
         _apply_capabilities(rows, metadata_config=metadata_config)
+    marks.mark("capabilities")
     if featured:
         _apply_featured(rows, metadata_config=metadata_config)
+    marks.mark("featured")
     _apply_custom_aliases(rows)
     from hermes_cli.models_validate import drop_unofferable_model_ids
 
     drop_unofferable_model_ids(rows)
+    marks.mark("aliases_drop")
+    marks.log("models-payload")
 
     return {"providers": rows, "model": ctx.current_model, "provider": ctx.current_provider}
 
@@ -225,6 +257,7 @@ def build_model_options_payload(
     as ``/model`` and the aux pickers, #66584 / #66624). Visibility only: ``fast_custom_probe=False``
     keeps the live probe of the current custom endpoint on its full 5s discovery budget."""
     refresh = bool(refresh)
+    marks = _StageMarks()
     payload = build_models_payload(
         ctx, explicit_only=bool(explicit_only), include_unconfigured=bool(include_unconfigured),
         picker_hints=True, canonical_order=True, pricing=True, pricing_cache_only=not refresh,
@@ -232,11 +265,16 @@ def build_model_options_payload(
         refresh=refresh, probe_custom_providers=refresh, probe_current_custom_provider=not refresh,
         non_blocking_catalogs=not refresh,
     )
+    marks.mark("payload")
     _apply_limits(payload["providers"])
+    marks.mark("limits")
     _apply_usage(payload["providers"])
+    marks.mark("usage")
     if not refresh:
         _prewarm_pricing_async(payload["providers"], current_provider=ctx.current_provider,
                                current_base_url=ctx.current_base_url)
+    marks.mark("prewarm")
+    marks.log("model-options")
     return payload
 
 
