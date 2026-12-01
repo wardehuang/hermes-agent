@@ -106,10 +106,12 @@ _WS_DISPATCH_QUEUE_MAX = 256
 # ``session.account_usage`` waits on a provider's usage API (a plugin hook up to its deadline).
 # ``setup.status`` / ``setup.runtime_check`` (gateway/session_readiness.py) run in a worker thread and touch no
 # session state, but queued behind a ``model.options`` / ``commands.catalog`` read on the serial lane they stall the
-# profile switch they gate.
+# profile switch they gate. ``free_tier.status`` is the zero-network auth-store read that rides every readiness
+# round (``use-status-snapshot``): on the serial lane it holds the ``projects.tree`` / ``projects.list`` reads a
+# profile switch sends right behind it for its whole run, and nothing waits on its answer.
 _WS_CONCURRENT_READ_METHODS = frozenset({
     "session.context_breakdown", "session.transcript", "session.account_usage",
-    "setup.status", "setup.runtime_check"})
+    "setup.status", "setup.runtime_check", "free_tier.status"})
 _WS_CONCURRENT_READ_LIMIT = 2
 # Reads admitted beyond the running ones; one more parks the reader (as the serial lane did).
 _WS_WAITING_READ_LIMIT = 8

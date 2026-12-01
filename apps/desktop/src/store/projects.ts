@@ -69,8 +69,8 @@ export const $projects = atom<ProjectInfo[]>([])
 
 // The atom itself lives in ./project-tree (a leaf); re-exported here so every
 // existing import path keeps working — projects.ts remains its only writer.
-import { $projectTree } from './project-tree'
-export { $projectTree }
+import { $projectTree, $projectTreeScope } from './project-tree'
+export { $projectTree, $projectTreeScope }
 export const $activeProjectId = atom<null | string>(null)
 
 // The authoritative project -> repo -> lane tree (overview), served by
@@ -326,6 +326,10 @@ export function projectProfile(): null | string {
   return viewingAllProfiles() || profile === ALL_PROFILES ? null : profile
 }
 
+// The scope a project tree is filed under: the profile it was read for, `all` for the cross-profile fan-out
+// (where `projectProfile()` is null).
+export const projectTreeScopeFor = (profile: null | string): string => profile ?? 'all'
+
 // All profiles filters the sidebar. Writes still belong to the live gateway profile.
 function writableProjectProfile(): string {
   const profile = normalizeProfileKey($activeGatewayProfile.get())
@@ -496,7 +500,7 @@ function tagProjectSessionConnection(project: SidebarProjectTree, owner: Project
   }
 }
 
-function applyProjectTreePayload(res: ProjectTreePayload, owner: ProjectRowOwner): void {
+function applyProjectTreePayload(res: ProjectTreePayload, owner: ProjectRowOwner, scope: string): void {
   const scoped = new Set(res.scoped_session_ids ?? [])
   // The tree refreshes on every sessions.changed and window focus, and most of
   // those answers are unchanged. Keep unchanged nodes by reference so the
@@ -507,6 +511,8 @@ function applyProjectTreePayload(res: ProjectTreePayload, owner: ProjectRowOwner
       (res.projects ?? []).map(project => tagProjectSessionConnection(project, owner))
     )
   )
+  // After the tree: a reader never sees the new scope over the previous view's tree.
+  $projectTreeScope.set(scope)
   $activeProjectId.set(res.active_id ?? null)
   const tombstones = $removedSessionIds.get()
 
@@ -569,7 +575,7 @@ async function refreshProjectTreeOn(context: ActiveProjectsContext): Promise<voi
       return
     }
 
-    applyProjectTreePayload(res, context)
+    applyProjectTreePayload(res, context, projectTreeScopeFor(profile))
     markProjectsRpcSuccess()
   } catch (err) {
     if (generation === projectTreeRefreshGeneration && stillOnProjectsContext(context)) {
@@ -624,7 +630,7 @@ async function refreshProjectTreeAcrossProfiles(): Promise<void> {
       return
     }
 
-    applyProjectTreePayload(res, owner)
+    applyProjectTreePayload(res, owner, projectTreeScopeFor(null))
     markProjectsRpcSuccess()
   } catch (err) {
     markProjectsRpcFailure(err)

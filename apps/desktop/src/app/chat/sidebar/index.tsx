@@ -79,6 +79,7 @@ import {
 } from '@/store/layout'
 import { notifyError } from '@/store/notifications'
 import {
+  $activeGatewayProfile,
   $newChatProfile,
   $profileColors,
   $profiles,
@@ -97,10 +98,12 @@ import {
   $projects,
   $projectTree,
   $projectTreeLoading,
+  $projectTreeScope,
   $reposScanning,
   enterProject,
   followEnteredProjectCwd,
   openProjectCreate,
+  projectTreeScopeFor,
   refreshProjects,
   refreshProjectTree,
   refreshWorktrees,
@@ -208,6 +211,9 @@ const NON_SESSION_LOAD_STEP = 10
 // the grouped view. Long enough that the flat list — the thing actually on
 // screen — has the connection to itself first.
 const PROJECT_TREE_WARM_MS = 2_000
+
+// One stable empty tree for a view whose own `projects.tree` has not answered yet.
+const NO_PROJECT_TREE: SidebarProjectTree[] = []
 
 // A row's `tier` is the one mode it belongs to (Simple keeps the setup rows,
 // Advanced adds the readouts); the list filters once, nothing is passed down.
@@ -525,7 +531,20 @@ export function ChatSidebar({
   const workspaceParentOrderIds = useStore($sidebarWorkspaceParentOrderIds)
   const projectOrderIds = useStore($sidebarProjectOrderIds)
   const projects = useStore($projects)
-  const projectTree = useStore($projectTree)
+  const cachedProjectTree = useStore($projectTree)
+  const cachedProjectTreeScope = useStore($projectTreeScope)
+  // A profile swap leaves the previous profile's tree in `$projectTree` until the new profile's own answers; draw a
+  // tree only for the view on screen, so the list shows the already-filtered flat rows meanwhile. Built from
+  // subscribed values (not a store read during render), so a profile switch recomputes it.
+  const activeGatewayProfile = useStore($activeGatewayProfile)
+  const treeProfile = normalizeProfileKey(activeGatewayProfile)
+  const projectTreeScope = projectTreeScopeFor(showAllProfiles || treeProfile === ALL_PROFILES ? null : treeProfile)
+
+  const projectTree = useMemo(
+    () => (cachedProjectTreeScope === projectTreeScope ? cachedProjectTree : NO_PROJECT_TREE),
+    [cachedProjectTree, cachedProjectTreeScope, projectTreeScope]
+  )
+
   const projectOwners = useStore($projectOwnerBySessionId)
 
   // The persisted project filter's storage is shared across profiles, so ids

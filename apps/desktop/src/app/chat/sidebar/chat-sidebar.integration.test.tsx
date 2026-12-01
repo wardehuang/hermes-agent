@@ -19,7 +19,7 @@ import {
 } from '@/store/layout'
 import { $activeGatewayProfile, $profiles, setShowAllProfiles } from '@/store/profile'
 import { $projectScope, ALL_PROJECTS } from '@/store/project-scope'
-import { $projectTree } from '@/store/projects'
+import { $projectTree, $projectTreeScope, projectProfile, projectTreeScopeFor } from '@/store/projects'
 import {
   $currentCwd,
   $messagingSessions,
@@ -43,6 +43,13 @@ import { ChatSidebar } from './index'
 const noop = () => {}
 
 const noopAsync = async () => {}
+
+// The sidebar draws a project tree only when it is filed under the profile view on screen (`$projectTreeScope`),
+// the way a `projects.tree` answer files it, so a seeded tree sets both.
+const seedProjectTree = (tree: typeof $projectTree.value) => {
+  $projectTree.set(tree)
+  $projectTreeScope.set(projectTreeScopeFor(projectProfile()))
+}
 
 const sessionRows = [
   makeSessionInfo({ id: 'tile-one', last_active: 2, profile: 'default', started_at: 1, title: 'Tile one' }),
@@ -302,7 +309,7 @@ describe('ChatSidebar project entry', () => {
 
   beforeEach(() => {
     setSidebarAgentsGrouped(true)
-    $projectTree.set([project])
+    seedProjectTree([project])
     $currentCwd.set('/repos/old-project')
   })
 
@@ -373,7 +380,7 @@ describe('ChatSidebar section labels', () => {
 
   it('labels the section "Projects" when the grouped tree has a real project', () => {
     setSidebarAgentsGrouped(true)
-    $projectTree.set([realProject])
+    seedProjectTree([realProject])
 
     renderSidebar('/', 'chat')
 
@@ -398,7 +405,7 @@ describe('ChatSidebar section labels', () => {
     // No real projects — every session fell into Home. A lone Home bucket is
     // the flat session list wearing a project costume, not a switcher.
     setSidebarAgentsGrouped(true)
-    $projectTree.set(homeOnly)
+    seedProjectTree(homeOnly)
     $sessions.set(sessionRows)
 
     renderSidebar('/', 'chat')

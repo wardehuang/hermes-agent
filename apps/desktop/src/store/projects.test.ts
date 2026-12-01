@@ -15,6 +15,7 @@ import {
   $projects,
   $projectsRpcAvailable,
   $projectTree,
+  $projectTreeScope,
   addProjectFolder,
   addProjectFolders,
   applyRenamedSessionTitle,
@@ -1033,6 +1034,19 @@ describe('project tree profile isolation', () => {
     $activeGatewayProfile.set('default')
     $projects.set([])
     $projectTree.set([])
+    $projectTreeScope.set(null)
+  })
+
+  it('files the tree under the profile it was read for', async () => {
+    const request = vi.fn().mockResolvedValue({ active_id: null, projects: [], scoped_session_ids: [] })
+    const gateway = { connectionState: 'open', request }
+    activeGateway.mockReturnValue(gateway as never)
+    gatewayAtom.set(gateway as never)
+
+    $activeGatewayProfile.set('profile-b')
+    await refreshProjectTree()
+
+    expect($projectTreeScope.get()).toBe('profile-b')
   })
 
   it('mirrors a renamed title into cached tree rows and refreshes the tree (#123337)', async () => {

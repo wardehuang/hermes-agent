@@ -155,10 +155,10 @@ async def test_a_failed_read_reply_does_not_cancel_the_running_control(rig):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("method", ["setup.status", "setup.runtime_check"])
+@pytest.mark.parametrize("method", ["setup.status", "setup.runtime_check", "free_tier.status"])
 async def test_setup_readiness_does_not_queue_behind_a_serial_handler(rig, method):
-    """A profile switch fires a ``model.options`` read and then the readiness checks: the checks answer
-    while the catalog read still holds the serial lane."""
+    """A profile switch fires a ``model.options`` read and then the readiness checks (and the free-tier read
+    that rides them): they answer while the catalog read still holds the serial lane."""
     sock, gates, log = rig
     gates["model.options"] = release = asyncio.Event()
     task = asyncio.create_task(ws_mod.handle_ws(sock))
